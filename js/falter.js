@@ -1,8 +1,9 @@
 /* global L */
 // Schmetterlings-Datenbank (Tagfalter aus GBIF) als zweite Ansicht der Karte.
 //
+// Gezeigt werden nur ausgewaehlte Arten; ohne Auswahl bleibt die Karte leer.
 // Herausgezoomt: ~5x5-km-Kaestchen (data/falter/raster.json), eingefaerbt nach
-// Artenzahl bzw. – mit Artfilter – nach Anzahl Sichtungen. Ab Zoom 11 einzelne
+// Anzahl Sichtungen. Ab Zoom 11 einzelne
 // Sichtungen aus data/falter/b/<gkz>.json (nur Bezirke im Blickfeld, wie bei
 // den Gemeindegrenzen). Aufbereitet von scripts/schmetterlinge_holen.py.
 
@@ -16,7 +17,6 @@ const punktRadius = (z) => (z <= 11 ? 3 : (z === 12 ? 4 : 5));
 const POPUP = { maxWidth: 260, autoPanPaddingTopLeft: [64, 170], autoPanPaddingBottomRight: [12, 96] }; // oben Platz fuer Satellit-Knopf und Filter-Chip
 // Kaestchen: hell -> dunkel; bewusst Orange/Braun, damit nichts nach eigenen Funden aussieht
 const STUFEN_FARBEN = ['#fde7c3', '#fbc77f', '#f7a03f', '#e3741c', '#b8510c', '#7f3307'];
-const STUFEN_ARTEN = [1, 3, 6, 12, 25, 45];
 const STUFEN_SICHT = [1, 3, 6, 12, 25, 50];
 
 let k = null; // Kontext aus app.js: { map, db, toast, esc, cluster, bezirke, panelOeffnen }
@@ -217,6 +217,14 @@ async function anwenden() {
     return;
   }
   if (lauf !== anwendenLauf) return;
+  if (!zustand.arten.size) {
+    detailLauf++; // ein noch laufendes Punktezeichnen verwerfen
+    punkte = [];
+    map.removeLayer(rasterLayer); map.removeLayer(detailLayer); legendeZeigen(null);
+    if (falterPopup && map.hasLayer(falterPopup)) map.closePopup(falterPopup);
+    chipAktualisieren();
+    return;
+  }
   if (map.getZoom() < DETAIL_AB_ZOOM) {
     map.removeLayer(detailLayer);
     rasterZeichnen();
@@ -240,8 +248,6 @@ function stufe(wert, grenzen) {
 function rasterZeichnen() {
   rasterLayer.clearLayers();
   const bl = aktiveBloecke();
-  const mitArten = zustand.arten.size > 0;
-  const grenzen = mitArten ? STUFEN_SICHT : STUFEN_ARTEN;
   const blick = k.map.getBounds().pad(0.3);
   const interaktiv = zustand.ansicht === 'datenbank';
   const { lat0, lng0, dlat, dlng } = raster;
@@ -250,26 +256,25 @@ function rasterZeichnen() {
     if (s > blick.getNorth() || s + dlat < blick.getSouth() || w > blick.getEast() || w + dlng < blick.getWest()) continue;
     let artenZahl = 0; let sicht = 0;
     for (const [a, ...anz] of liste) {
-      if (mitArten && !zustand.arten.has(a)) continue;
+      if (!zustand.arten.has(a)) continue;
       const n = anz.reduce((summe, x, i) => summe + (bl[i] ? x : 0), 0);
       if (n) { artenZahl++; sicht += n; }
     }
-    const wert = mitArten ? sicht : artenZahl;
-    if (!wert) continue;
+    if (!sicht) continue;
     const rect = L.rectangle([[s, w], [s + dlat, w + dlng]], {
       renderer, weight: 0.5, color: '#7f3307', opacity: 0.35,
-      fillColor: STUFEN_FARBEN[stufe(wert, grenzen)], fillOpacity: 0.6,
+      fillColor: STUFEN_FARBEN[stufe(sicht, STUFEN_SICHT)], fillOpacity: 0.6,
       interactive: interaktiv, bubblingMouseEvents: false,
     });
     if (interaktiv) rect.bindPopup(() => zellePopup(liste, bl, artenZahl, sicht), POPUP);
     rasterLayer.addLayer(rect);
   }
-  legendeZeigen(mitArten ? 'sicht' : 'arten');
+  legendeZeigen('sicht');
 }
 
 function zellePopup(liste, bl, artenZahl, sicht) {
   const zeilen = liste
-    .filter(([a]) => !zustand.arten.size || zustand.arten.has(a))
+    .filter(([a]) => zustand.arten.has(a))
     .map(([a, ...anz]) => [a, anz.reduce((s, x, i) => s + (bl[i] ? x : 0), 0)])
     .filter(([, n]) => n)
     .sort((x, y) => y[1] - x[1]);
@@ -313,11 +318,10 @@ async function detailZeichnen() {
     }
   }
   if (lauf !== detailLauf || zustand.ansicht === 'funde') return 'abgebrochen'; // inzwischen weitergeschoben/umgestellt
-  const mitArten = zustand.arten.size > 0;
   const neu = [];
   for (const sp of daten) {
     for (let i = 0; i < sp.a.length; i++) {
-      if (mitArten && !zustand.arten.has(sp.a[i])) continue;
+      if (!zustand.arten.has(sp.a[i])) continue;
       const jahr = Number(sp.t[i].slice(0, 4));
       if (jahr < jahrVon() || jahr > jahrBis()) continue;
       if (!blick.contains([sp.y[i], sp.x[i]])) continue;
@@ -497,9 +501,8 @@ function legendeZeigen(art) {
     el.innerHTML = `<b>Sichtung aus</b>${BLOCK_NAMEN.map((n, i) => `<span><i style="background:${BLOCK_FARBEN[i]};border-radius:50%"></i>${n}</span>`).join('')}`;
     return;
   }
-  const grenzen = art === 'sicht' ? STUFEN_SICHT : STUFEN_ARTEN;
-  const titel = art === 'sicht' ? 'Sichtungen je Kästchen' : 'Arten je Kästchen';
-  el.innerHTML = `<b>${titel}</b>${grenzen.map((g, i) => {
+  const grenzen = STUFEN_SICHT;
+  el.innerHTML = `<b>Sichtungen je Kästchen</b>${grenzen.map((g, i) => {
     const bis = grenzen[i + 1] ? grenzen[i + 1] - 1 : null;
     const text = bis == null ? `${g}+` : (bis === g ? `${g}` : `${g}–${bis}`);
     return `<span><i style="background:${STUFEN_FARBEN[i]}"></i>${text}</span>`;
@@ -529,7 +532,7 @@ function zeitText() {
 function chipAktualisieren() {
   if (!chip) return;
   chip.hidden = zustand.ansicht === 'funde';
-  const artText = zustand.arten.size === 0 ? 'alle Arten'
+  const artText = zustand.arten.size === 0 ? 'Art auswählen'
     : (zustand.arten.size === 1 ? artName([...zustand.arten][0]) : `${zustand.arten.size} Arten`);
   chip.textContent = `🦋 ${artText}${zeitText() ? ` · ${zeitText()}` : ''}`;
 }
@@ -569,7 +572,7 @@ function artenZeichnen() {
   liste.sort(zustand.sort === 'anzahl' ? (x, y) => y.z - x.z : (x, y) => (x.d || x.w).localeCompare(y.d || y.w, 'de'));
   // Gewaehlte Arten immer oben, damit man sie wiederfindet
   liste = [...liste.filter((a) => zustand.arten.has(a.i)), ...liste.filter((a) => !zustand.arten.has(a.i))];
-  $('#falterArtZahl').textContent = zustand.arten.size ? `(${zustand.arten.size} gewählt)` : '(alle)';
+  $('#falterArtZahl').textContent = zustand.arten.size ? `(${zustand.arten.size} gewählt)` : '(keine gewählt)';
   $('#falterArten').innerHTML = liste.map((a) => `
     <li class="${a.z ? '' : 'leer'}"><label>
       <input type="checkbox" value="${a.i}" ${zustand.arten.has(a.i) ? 'checked' : ''}>
@@ -603,7 +606,7 @@ function verdrahten() {
     // Wer eine Art waehlt, will sie sehen – aus "Meine Funde" automatisch umschalten
     if (zustand.arten.size && zustand.ansicht === 'funde') zustand.ansicht = 'datenbank';
     speichern();
-    $('#falterArtZahl').textContent = zustand.arten.size ? `(${zustand.arten.size} gewählt)` : '(alle)';
+    $('#falterArtZahl').textContent = zustand.arten.size ? `(${zustand.arten.size} gewählt)` : '(keine gewählt)';
     $$('#falterAnsicht button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.ansicht === zustand.ansicht)));
     anwenden();
   };
