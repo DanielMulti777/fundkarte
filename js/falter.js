@@ -22,6 +22,8 @@ const STUFEN_SICHT = [1, 3, 6, 12, 25, 50];
 let k = null; // Kontext aus app.js: { map, db, toast, esc, cluster, bezirke, panelOeffnen }
 let meta = null; let arten = []; let raster = null;
 let ladenP = null;
+// Gemerkte Auswahl als Artnamen: Listennummern verschieben sich mit jedem Datenstand
+let gemerkteArten = [];
 const zustand = { ansicht: 'funde', arten: new Set(), von: null, bis: null, sort: 'name', suche: '' };
 
 // tolerance: Fingertipp bis ~10 px neben dem Punkt zaehlt noch als Treffer
@@ -92,7 +94,10 @@ function datenLaden() {
   ladenP ||= Promise.all(['meta', 'arten', 'raster'].map((n) => fetch(`data/falter/${n}.json`).then((r) => {
     if (!r.ok) throw new Error(`${n}.json fehlt`);
     return r.json();
-  }))).then(([m, a, r]) => { meta = m; arten = a; raster = r; })
+  }))).then(([m, a, r]) => {
+    meta = m; arten = a; raster = r;
+    zustand.arten = new Set(gemerkteArten.map((w) => arten.findIndex((x) => x.w === w)).filter((i) => i >= 0));
+  })
     .catch((e) => { ladenP = null; throw e; });
   return ladenP;
 }
@@ -105,6 +110,8 @@ function aktiveBloecke() {
   });
 }
 
+// Vermutlich nicht heimisch (Irrgast, Aussetzung, Fehlmeldung): zeigen, aber kennzeichnen
+const zweifel = (a) => (a.z ? ' <em class="zweifel">zweifelhaft</em>' : '');
 function artName(i) { return arten[i]?.d || arten[i]?.w || '?'; }
 
 // ---------- Ansicht steuern ----------
@@ -115,7 +122,8 @@ export async function falterStarten(kontext) {
   if (!document.getElementById('panelFalter')) return;
   const gespeichert = await k.db.einstellungLesen('falter');
   if (gespeichert) {
-    Object.assign(zustand, gespeichert, { arten: new Set(gespeichert.arten || []), suche: '' });
+    gemerkteArten = (gespeichert.arten || []).filter((w) => typeof w === 'string'); // frueher Nummern: verwerfen
+    Object.assign(zustand, gespeichert, { arten: new Set(), suche: '' });
   }
   const pane = k.map.createPane('falterPunkte');
   pane.style.zIndex = 450; // ueber Grenzen, unter Markern und Popups
@@ -154,7 +162,9 @@ export async function falterStarten(kontext) {
 }
 
 function speichern() {
-  k.db.einstellungSchreiben('falter', { ...zustand, arten: [...zustand.arten], suche: '' });
+  // Vor dem Laden der Daten (Ansicht "Meine Funde") gilt noch die gemerkte Auswahl
+  if (arten.length) gemerkteArten = [...zustand.arten].map((i) => arten[i].w);
+  k.db.einstellungSchreiben('falter', { ...zustand, arten: gemerkteArten, suche: '' });
 }
 
 /**
@@ -399,7 +409,7 @@ function stelleZeichnen() {
     </div>
     <h3>Sichtungen nach Art</h3>
     ${gruppen.map(([art, es]) => `<details class="stelle-art" data-art="${art}">
-      <summary><span>${k.esc(artName(art))}${arten[art].d ? `<i>${k.esc(arten[art].w)}</i>` : ''}</span><b>${zahl(es.length)}</b></summary>
+      <summary><span>${k.esc(artName(art))}${zweifel(arten[art])}${arten[art].d ? `<i>${k.esc(arten[art].w)}</i>` : ''}</span><b>${zahl(es.length)}</b></summary>
       <ul></ul></details>`).join('')}`;
 
   el.querySelector('.stelle-quellen').onclick = (ev) => {
@@ -450,7 +460,7 @@ function sichtungPopup(sp, i) {
   el.className = 'pop falter-pop';
   el.innerHTML = `
     <span class="typ" style="background:#b8510c">🦋 Datenbank</span>
-    <h4>${k.esc(a.d || a.w)}</h4>
+    <h4>${k.esc(a.d || a.w)}${zweifel(a)}</h4>
     ${a.d ? `<p class="wiss">${k.esc(a.w)}</p>` : ''}
     <dl>
       <dt>Datum</dt><dd>${k.esc(datumText(sp.t[i]))}</dd>
@@ -563,7 +573,7 @@ function artenZeichnen() {
   $('#falterArten').innerHTML = liste.map((a) => `
     <li class="${a.z ? '' : 'leer'}"><label>
       <input type="checkbox" value="${a.i}" ${zustand.arten.has(a.i) ? 'checked' : ''}>
-      <span class="name">${k.esc(a.d || a.w)}${a.d ? `<i>${k.esc(a.w)}</i>` : ''}</span>
+      <span class="name">${k.esc(a.d || a.w)}${zweifel(a)}${a.d ? `<i>${k.esc(a.w)}</i>` : ''}</span>
       <b>${a.z.toLocaleString('de-AT')}</b>
     </label></li>`).join('') || '<li class="leer">Keine Art gefunden.</li>';
 }

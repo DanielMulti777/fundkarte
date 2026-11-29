@@ -105,7 +105,8 @@ def seiten(gebiet):
                 ergebnisse = [{k: x.get(k) for k in (
                     "key", "speciesKey", "species", "family", "year", "month", "day",
                     "decimalLatitude", "decimalLongitude", "coordinateUncertaintyInMeters",
-                    "datasetKey", "datasetName", "license", "basisOfRecord")} for x in r["results"]]
+                    "datasetKey", "datasetName", "license", "basisOfRecord",
+                    "scientificName", "verbatimScientificName")} for x in r["results"]]
                 cf.write_bytes(gzip.compress(json.dumps(ergebnisse).encode()))
                 time.sleep(0.3)
                 if (off // SEITE) % 10 == 0:
@@ -182,7 +183,8 @@ def download(gebiet_land="AT"):
                     "decimalLatitude": zahl("decimalLatitude"), "decimalLongitude": zahl("decimalLongitude"),
                     "coordinateUncertaintyInMeters": zahl("coordinateUncertaintyInMeters"),
                     "datasetKey": dk, "datasetName": titel.get(dk, ""), "license": x.get("license"),
-                    "family": x.get("family"),
+                    "family": x.get("family"), "scientificName": x.get("scientificName"),
+                    "verbatimScientificName": x.get("verbatimScientificName"),
                 }
     download.doi = info.get("doi")
 
@@ -244,6 +246,41 @@ def deutscher_name_ueber_epitheton(name, familie, cache):
     return gefunden
 
 
+KORREKTUREN = json.loads((Path(__file__).resolve().parent / "falter_korrekturen.json").read_text(encoding="utf-8"))
+# Kein Art-Epitheton, sondern Platzhalter. Bewusst keine Mindestlaenge: die warf
+# 2026-11 das Tagpfauenauge (Aglais io) komplett hinaus.
+KEINE_ART = {"spec", "sp", "spp", "fm", "agg", "cf", "indet"}
+
+
+def binomen(name):
+    """'Parnassius phoebus sacerdos Stichel, 1906' -> 'Parnassius phoebus', sonst ''."""
+    t = (name or "").split()
+    if len(t) < 2 or not t[1][:1].islower() or t[1].rstrip(".").lower() in KEINE_ART:
+        return ""
+    return f"{t[0]} {t[1]}"
+
+
+def art_bestimmen(x):
+    """(Schluessel, Name) eines Datensatzes oder None. GBIF ordnet manche Namen der
+    falschen Art zu, deshalb zaehlt bei den Korrekturen zuerst der gemeldete Name."""
+    art = binomen(x.get("species"))
+    gemeldet = (x.get("verbatimScientificName") or "").split()
+    # "Erebia spec." ordnet GBIF teils einer Art zu - gemeldet war aber keine
+    for teile in (gemeldet, (x.get("scientificName") or "").split()):
+        if len(teile) > 1 and teile[1].rstrip(".").lower() in KEINE_ART:
+            return None
+    if x.get("key") in KORREKTUREN["ausnahmen"]:
+        return (x["speciesKey"], art) if art else None
+    for n in (binomen(x.get("verbatimScientificName")), binomen(x.get("scientificName")), art):
+        if n in KORREKTUREN["arten"]:
+            # Sammelmeldung "Erebia stirius/styx": keine eindeutige Art
+            if len(gemeldet) > 1 and "/" in gemeldet[1]:
+                return None
+            ziel = KORREKTUREN["arten"][n]
+            return f"korr:{ziel}", ziel
+    return (x["speciesKey"], art) if art and x.get("speciesKey") else None
+
+
 def block(jahr):
     return max(i for i, start in enumerate(BLOECKE) if jahr >= start)
 
@@ -288,11 +325,11 @@ def main(gebiete, per_download=False):
     namen = {}  # speciesKey -> (Name, Familie)
     for x in alle_datensaetze():
         roh += 1
-        name = (x.get("species") or "").strip()
-        teile = name.split()
-        if not x.get("speciesKey") or len(teile) < 2 or len(teile[-1]) < 3:
+        art = art_bestimmen(x)
+        if not art:
             verworfen["nicht bis zur Art bestimmt"] += 1
             continue
+        key, name = art
         if not x.get("year"):
             verworfen["ohne Jahr"] += 1
             continue
@@ -300,11 +337,11 @@ def main(gebiete, per_download=False):
         if u and u > MAX_UNGENAU:
             verworfen[f"ungenauer als {MAX_UNGENAU} m"] += 1
             continue
-        namen[x["speciesKey"]] = (name, x.get("family") or "")
+        namen[key] = (name, KORREKTUREN["familien"].get(name) or x.get("family") or "")
         datum = f"{x['year']:04d}" + (f"-{x['month']:02d}" if x.get("month") else "") + (
             f"-{x['day']:02d}" if x.get("month") and x.get("day") else "")
         quelle = (x.get("datasetKey"), x.get("datasetName") or "", lizenz_kurz(x.get("license")))
-        daten.append((x["speciesKey"], x["year"], datum, x["decimalLatitude"], x["decimalLongitude"], u,
+        daten.append((key, x["year"], datum, x["decimalLatitude"], x["decimalLongitude"], u,
                       x["key"], quelle))
 
     # 2) Dieselbe Art unter altem und neuem Gattungsnamen zusammenfuehren. GBIF fuehrt
@@ -323,11 +360,16 @@ def main(gebiete, per_download=False):
     kanon = {}   # speciesKey -> Vertreter
     art_info = {}  # Vertreter -> (wiss. Name, deutscher Name)
     for keys in gruppen.values():
-        mit_name = [(k, deutscher_name(k, namen_cache)) for k in keys]
+        mit_name = [(k, None if str(k).startswith("korr:") else deutscher_name(k, namen_cache)) for k in keys]
         # Vertreter: hat einen deutschen Namen, dann die meisten Datensaetze
         vertreter, dname = max(mit_name, key=lambda kn: (kn[1] is not None, anzahl_key[kn[0]]))
+        # Korrigierte Art: ihr Name gilt fuer die ganze Gruppe
+        fest = next((k_ for k_ in keys if str(k_).startswith("korr:")), None)
+        if fest:
+            vertreter = fest
         for k_ in keys:
             kanon[k_] = vertreter
+        dname = KORREKTUREN["namen"].get(namen[vertreter][0], dname)
         if not dname:
             dname = deutscher_name_ueber_epitheton(*namen[vertreter], namen_cache)
         art_info[vertreter] = (namen[vertreter][0], dname)
@@ -371,6 +413,9 @@ def main(gebiete, per_download=False):
     # --- Arten ---
     zaehler = collections.Counter(s_["art"] for s_ in sicht.values())
     arten = [{"k": key, "w": art_info[key][0], "d": art_info[key][1], "n": n} for key, n in zaehler.items()]
+    for a_ in arten:
+        if a_["w"] in KORREKTUREN["zweifelhaft"]:
+            a_["z"] = 1
     arten.sort(key=lambda a_: (a_["d"] or a_["w"]).lower())
     a_index = {a_["k"]: i for i, a_ in enumerate(arten)}
 
@@ -396,7 +441,7 @@ def main(gebiete, per_download=False):
     for alt in (OUT / "b").glob("*.json"):
         alt.unlink()
     for gkz, liste in je_bezirk.items():
-        liste.sort(key=lambda s: (s["datum"], s["art"]))
+        liste.sort(key=lambda s: (s["datum"], a_index[s["art"]]))
         spalten = {
             "a": [a_index[s["art"]] for s in liste],
             "t": [s["datum"] for s in liste],

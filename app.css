@@ -361,3 +361,5 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--moos); outl
 .stelle-art li a { display: inline-flex; align-items: center; min-height: 40px; color: #1d5f8a; font-weight: 600; }
 .stelle-art .mehr .btn { width: 100%; }
 
+
+.zweifel { font-style: normal; font-size: .7rem; font-weight: 600; padding: .05rem .4rem; border-radius: 999px; background: #fbeee0; color: #7a3b12; white-space: nowrap; }
