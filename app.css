@@ -340,11 +340,24 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--moos); outl
 
 .falter-legende em { font-style: normal; font-weight: 600; color: #7f3307; margin-bottom: 4px; line-height: 1.3; }
 
-.falter-stapel { list-style: none; padding: 0; margin: .3rem 0; max-height: 210px; overflow-y: auto; border-top: 1px solid var(--sand-dunkel); }
-.falter-stapel button {
-  display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; width: 100%;
-  min-height: 40px; padding: .35rem .2rem; border: 0; border-bottom: 1px solid var(--sand-dunkel);
-  background: none; text-align: left; cursor: pointer; font-size: .9rem;
+/* Alle Sichtungen einer Stelle */
+.stelle-quellen { display: flex; flex-direction: column; gap: .35rem; }
+.stelle-quellen button {
+  display: flex; justify-content: space-between; align-items: center; gap: .7rem; min-height: 46px;
+  padding: .4rem .7rem; border: 1.5px solid var(--rand); border-radius: 10px; background: #fff; text-align: left; cursor: pointer;
 }
-.falter-stapel button:active { background: var(--sand); }
-.falter-stapel small { color: var(--text-leise); white-space: nowrap; }
+.stelle-quellen button[aria-pressed=true] { border-color: #b8510c; background: #fbeee0; }
+.stelle-quellen small { color: var(--text-leise); }
+.stelle-art { background: #fff; border: 1px solid var(--rand); border-radius: 10px; margin-bottom: .4rem; }
+.stelle-art summary { display: flex; justify-content: space-between; align-items: center; gap: .6rem; min-height: 50px; padding: .4rem .8rem; cursor: pointer; list-style: none; }
+.stelle-art summary::-webkit-details-marker { display: none; }
+.stelle-art summary::before { content: '▸'; color: var(--text-leise); }
+.stelle-art[open] summary::before { content: '▾'; }
+.stelle-art summary span { flex: 1; min-width: 0; }
+.stelle-art summary i { display: block; font-size: .8rem; color: var(--text-leise); }
+.stelle-art ul { list-style: none; margin: 0; padding: 0; }
+.stelle-art li { padding: .55rem .8rem; border-top: 1px solid var(--sand-dunkel); }
+.stelle-art li small, .stelle-art li .q { color: var(--text-leise); font-size: .84rem; }
+.stelle-art li a { display: inline-flex; align-items: center; min-height: 40px; color: #1d5f8a; font-weight: 600; }
+.stelle-art .mehr .btn { width: 100%; }
+

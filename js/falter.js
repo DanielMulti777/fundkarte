@@ -335,8 +335,7 @@ async function detailZeichnen() {
 
 function sichtungOeffnen(j) {
   const st = punkte[j];
-  if (st.eintraege.length === 1) { einzelOeffnen(st.eintraege[0]); return; }
-  popupZeigen([st.y, st.x], stapelPopup(st), st.eintraege[0]);
+  if (st.eintraege.length === 1) einzelOeffnen(st.eintraege[0]); else stelleOeffnen(st);
 }
 
 function einzelOeffnen(e) {
@@ -345,8 +344,6 @@ function einzelOeffnen(e) {
 
 function popupZeigen(ll, inhalt, e) {
   if (ungenauKreis) k.map.removeLayer(ungenauKreis);
-  // falterPopup wird vor openOn ersetzt: das dabei geschlossene alte Popup gilt dann
-  // nicht mehr als "unseres" und loest beim Wechsel Liste -> Einzelsichtung kein Neuzeichnen aus
   falterPopup = L.popup({ ...POPUP, offset: [0, -punktRadius(k.map.getZoom())] }).setLatLng(ll).setContent(inhalt);
   falterPopup.openOn(k.map);
   const u = e.sp.u[e.i];
@@ -356,35 +353,82 @@ function popupZeigen(ll, inhalt, e) {
   }).addTo(k.map) : null;
 }
 
-function stapelPopup(st) {
-  const jeArt = new Map(); // Art -> { n, von, bis, neueste }
-  for (const e of st.eintraege) {
-    const a = e.sp.a[e.i];
-    const g = jeArt.get(a) || { n: 0, von: e.jahr, bis: e.jahr, neueste: e };
-    g.n++; g.von = Math.min(g.von, e.jahr); g.bis = Math.max(g.bis, e.jahr);
-    jeArt.set(a, g);
+// ---------- Stelle mit mehreren Sichtungen: Vollansicht ----------
+// Jede einzelne Sichtung muss mit Quelle und Original erreichbar sein. Bei bis zu
+// 6.000 Eintraegen an einer Koordinate waere ein Popup dafuer zu klein; gezeichnet
+// wird erst beim Aufklappen einer Art und in Portionen.
+const PORTION = 40;
+let stelle = null; // { st, quelle: Index|null }
+
+function stelleOeffnen(st) {
+  stelle = { st, quelle: null };
+  k.panelOeffnen('panelStelle');
+  stelleZeichnen();
+}
+
+function stelleZeichnen() {
+  const { st, quelle } = stelle;
+  const proQuelle = new Map();
+  for (const e of st.eintraege) for (const q of e.sp.q[e.i]) proQuelle.set(q, (proQuelle.get(q) || 0) + 1);
+  const quellen = [...proQuelle].sort((x, y) => y[1] - x[1]);
+
+  const liste = quelle == null ? st.eintraege : st.eintraege.filter((e) => e.sp.q[e.i].includes(quelle));
+  const jeArt = new Map();
+  for (const e of liste) {
+    const art = e.sp.a[e.i];
+    if (!jeArt.has(art)) jeArt.set(art, []);
+    jeArt.get(art).push(e);
   }
-  const zeilen = [...jeArt.entries()].sort((x, y) => y[1].n - x[1].n);
-  const jahre = st.eintraege.map((e) => e.jahr);
-  const u = Math.max(...st.eintraege.map((e) => e.sp.u[e.i] || 0));
-  const el = document.createElement('div');
-  el.className = 'pop falter-pop';
+  const gruppen = [...jeArt].sort((x, y) => y[1].length - x[1].length);
+  const zahl = (n) => n.toLocaleString('de-AT');
+  const jahre = liste.map((e) => e.jahr);
+  const u = liste.reduce((m, e) => Math.max(m, e.sp.u[e.i] || 0), 0);
+  const von = jahre.reduce((m, j) => Math.min(m, j), Infinity);
+  const bis = jahre.reduce((m, j) => Math.max(m, j), -Infinity);
+
+  $('#stelleTitel').textContent = `${zahl(liste.length)} Sichtung${liste.length === 1 ? '' : 'en'} an dieser Stelle`;
+  const el = $('#stelleInhalt');
   el.innerHTML = `
-    <span class="typ" style="background:#b8510c">🦋 Datenbank</span>
-    <h4>${st.eintraege.length.toLocaleString('de-AT')} Sichtungen an dieser Stelle</h4>
-    <p class="hinweis">${zeilen.length} Art${zeilen.length === 1 ? '' : 'en'} · ${Math.min(...jahre)}–${Math.max(...jahre)}${u ? ` · Ortsangabe ± ${u.toLocaleString('de-AT')} m` : ''}</p>
-    <ul class="falter-stapel">${zeilen.slice(0, 30).map(([a, g], idx) => `
-      <li><button type="button" data-z="${idx}">
-        <span>${k.esc(artName(a))}</span>
-        <small>${g.n}× · ${g.von === g.bis ? g.von : `${g.von}–${g.bis}`}</small>
-      </button></li>`).join('')}</ul>
-    ${zeilen.length > 30 ? `<p class="hinweis">… und ${zeilen.length - 30} weitere Arten</p>` : ''}
-    <p class="hinweis">Gleiche Koordinate bei mehreren Meldungen – oft Sammelangaben mit ungefährem Fundort. Antippen zeigt die neueste Sichtung der Art.</p>`;
-  el.querySelector('.falter-stapel').addEventListener('click', (ev) => {
+    <p class="hinweis">${zahl(gruppen.length)} Art${gruppen.length === 1 ? '' : 'en'} · ${von === bis ? von : `${von}–${bis}`}
+      · ${st.y.toFixed(5)}, ${st.x.toFixed(5)}${u ? ` · Ortsangabe bis ± ${zahl(u)} m` : ''}</p>
+    <h3>Quellen</h3>
+    <div class="stelle-quellen">
+      <button type="button" data-q="" aria-pressed="${quelle == null}"><span>Alle Quellen</span><b>${zahl(st.eintraege.length)}</b></button>
+      ${quellen.map(([q, n]) => `<button type="button" data-q="${q}" aria-pressed="${quelle === q}">
+        <span>${k.esc(meta.quellen[q].name)} <small>(${k.esc(lizenzText(meta.quellen[q].lizenz))})</small></span><b>${zahl(n)}</b></button>`).join('')}
+    </div>
+    <h3>Sichtungen nach Art</h3>
+    ${gruppen.map(([art, es]) => `<details class="stelle-art" data-art="${art}">
+      <summary><span>${k.esc(artName(art))}${arten[art].d ? `<i>${k.esc(arten[art].w)}</i>` : ''}</span><b>${zahl(es.length)}</b></summary>
+      <ul></ul></details>`).join('')}`;
+
+  el.querySelector('.stelle-quellen').onclick = (ev) => {
     const btn = ev.target.closest('button'); if (!btn) return;
-    einzelOeffnen(zeilen[Number(btn.dataset.z)][1].neueste);
+    stelle.quelle = btn.dataset.q === '' ? null : Number(btn.dataset.q);
+    stelleZeichnen();
+  };
+  el.querySelectorAll('details').forEach((d) => {
+    const es = jeArt.get(Number(d.dataset.art));
+    d.addEventListener('toggle', () => { if (d.open && !d.dataset.gefuellt) { d.dataset.gefuellt = '1'; portionAnhaengen(d, es, 0); } });
   });
-  return el;
+  // Eine Art oder wenige Sichtungen: gleich aufgeklappt, ein Tipp weniger
+  if (gruppen.length === 1 || liste.length <= 10) el.querySelectorAll('details').forEach((d) => { d.open = true; });
+}
+
+function portionAnhaengen(d, es, ab) {
+  const ul = d.querySelector('ul');
+  ul.querySelector('.mehr')?.remove();
+  ul.insertAdjacentHTML('beforeend', es.slice(ab, ab + PORTION).map(({ sp, i }) => `
+    <li>
+      <div><b>${k.esc(datumText(sp.t[i]))}</b>${sp.u[i] ? ` <small>± ${sp.u[i].toLocaleString('de-AT')} m</small>` : ''}${sp.n[i] > 1 ? ` <small>· ${sp.n[i]} Meldungen</small>` : ''}</div>
+      <div class="q">${sp.q[i].map((q) => k.esc(meta.quellen[q].name)).join(' + ')}</div>
+      <a href="https://www.gbif.org/occurrence/${sp.i[i]}" target="_blank" rel="noopener">Original bei GBIF ↗</a>
+    </li>`).join(''));
+  const rest = es.length - ab - PORTION;
+  if (rest > 0) {
+    ul.insertAdjacentHTML('beforeend', `<li class="mehr"><button type="button" class="btn btn-hell">Weitere ${Math.min(rest, PORTION)} von ${rest.toLocaleString('de-AT')} zeigen</button></li>`);
+    ul.querySelector('.mehr button').onclick = () => portionAnhaengen(d, es, ab + PORTION);
+  }
 }
 
 // GBIF schreibt Lizenzen je nach Abrufweg als URL oder als "CC_BY_NC_4_0"
