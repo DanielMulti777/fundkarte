@@ -573,7 +573,7 @@ function artenZeichnen() {
   $('#falterArten').innerHTML = liste.map((a) => `
     <li class="${a.z ? '' : 'leer'}"><label>
       <input type="checkbox" value="${a.i}" ${zustand.arten.has(a.i) ? 'checked' : ''}>
-      <span class="name">${k.esc(a.d || a.w)}${zweifel(a)}${a.d ? `<i>${k.esc(a.w)}</i>` : ''}</span>
+      <span class="name">${k.esc(a.d || a.w)}${zweifel(arten[a.i])}${a.d ? `<i>${k.esc(a.w)}</i>` : ''}</span>
       <b>${a.z.toLocaleString('de-AT')}</b>
     </label></li>`).join('') || '<li class="leer">Keine Art gefunden.</li>';
 }
