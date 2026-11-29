@@ -114,7 +114,7 @@ def seiten(gebiet):
             yield from ergebnisse
 
 
-def download(gebiet_land="AT"):
+def download(gebiet_land="AT", gebiet_gadm="AUT"):
     """Offizieller GBIF-Download (braucht Konto): eine gepackte Tabelle statt
     tausender Suchseiten, dazu eine DOI zum Zitieren. Zugangsdaten nur aus
     Umgebungsvariablen (GBIF_USER, GBIF_PWD, GBIF_EMAIL) – lokal oder als
@@ -134,7 +134,12 @@ def download(gebiet_land="AT"):
         "sendNotification": False,
         "format": "SIMPLE_CSV",
         "predicate": {"type": "and", "predicates": [
-            {"type": "equals", "key": "COUNTRY", "value": gebiet_land},
+            # Land ODER Gebiet: Grenzfunde laufen bei GBIF teils unter dem Nachbarland
+            # (z. B. izeltlabuak.hu im Burgenland), obwohl der Punkt in Oesterreich liegt
+            {"type": "or", "predicates": [
+                {"type": "equals", "key": "COUNTRY", "value": gebiet_land},
+                {"type": "equals", "key": "GADM_GID", "value": gebiet_gadm},
+            ]},
             {"type": "in", "key": "TAXON_KEY", "values": [str(v) for v in FAMILIEN.values()]},
             {"type": "equals", "key": "HAS_COORDINATE", "value": "true"},
             {"type": "equals", "key": "HAS_GEOSPATIAL_ISSUE", "value": "false"},
@@ -306,9 +311,14 @@ def main(gebiete, per_download=False):
 
     def bezirk_von(lat, lng):
         zelle = (round(lat, 2), round(lng, 2))
-        if zelle not in bezirk_memo:
-            bezirk_memo[zelle] = bezirk_genau(lat, lng) or bezirk_genau(*zelle)
-        return bezirk_memo[zelle]
+        if zelle in bezirk_memo:
+            return bezirk_memo[zelle]
+        gkz = bezirk_genau(lat, lng)
+        if gkz is None:
+            # Nicht merken: in Grenzzellen liegt der naechste Punkt vielleicht drinnen
+            return bezirk_genau(*zelle)
+        bezirk_memo[zelle] = gkz
+        return gkz
 
     def alle_datensaetze():
         if per_download:
