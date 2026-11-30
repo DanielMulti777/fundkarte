@@ -315,8 +315,15 @@ def main(gebiete, per_download=False):
             return bezirk_memo[zelle]
         gkz = bezirk_genau(lat, lng)
         if gkz is None:
-            # Nicht merken: in Grenzzellen liegt der naechste Punkt vielleicht drinnen
-            return bezirk_genau(*zelle)
+            # Knapp jenseits der (vereinfachten) Grenze: naechster Bezirk bis ~3 km. Sonst
+            # hinge es von der Reihenfolge der Daten ab, ob der Punkt erscheint. Nicht merken:
+            # in Grenzzellen liegt der naechste Punkt vielleicht in einem anderen Bezirk.
+            for grad in (0.005, 0.01, 0.02, 0.03):
+                for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0), (.7, .7), (.7, -.7), (-.7, .7), (-.7, -.7)):
+                    gkz = bezirk_genau(lat + dy * grad, lng + dx * grad * 1.5)
+                    if gkz:
+                        return gkz
+            return None
         bezirk_memo[zelle] = gkz
         return gkz
 
