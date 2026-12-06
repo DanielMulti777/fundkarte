@@ -37,7 +37,12 @@
   "Everes sebrus": "Cupido osiris",
   "Polygonia l-album": "Polygonia vaualbum",
   "Lycaena meleager": "Polyommatus daphnis",
-  "Lycaena cyllarus": "Glaucopsyche alexis"
+  "Lycaena cyllarus": "Glaucopsyche alexis",
+  "Plebejus pylaon": "Plebejides sephirus",
+  "Plebejus sephirus": "Plebejides sephirus",
+  "Plebejides sephirus": "Plebejides sephirus",
+  "Plebejides pylaon": "Plebejides sephirus",
+  "Iphiclides podalirinus": "Iphiclides podalirius"
  },
  "familien": {
   "Brintesia circe": "Nymphalidae"
@@ -70,7 +75,8 @@
   "Pontia daplidice": "Westlicher Resedafalter",
   "Pontia edusa": "Östlicher Resedafalter",
   "Erebia mnestra": "Blindpunkt-Mohrenfalter",
-  "Hesperia comma": "Komma-Dickkopffalter"
+  "Hesperia comma": "Komma-Dickkopffalter",
+  "Plebejides sephirus": "Zephyr-Bläuling"
  },
  "zweifelhaft": [
   "Anthene sylvanus",
@@ -92,7 +98,14 @@
   "Polyommatus ripartii",
   "Pyronia cecilia",
   "Zerynthia rumina",
-  "Callerebia mani"
+  "Callerebia mani",
+  "Thamala marciana",
+  "Coenonympha saadi",
+  "Colias wiskotti",
+  "Polyommatus fabressei",
+  "Melanargia japygia",
+  "Kirinia climene",
+  "Satyrus ferula"
  ],
  "ausnahmen": [
   5761491015

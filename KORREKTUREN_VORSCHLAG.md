@@ -72,3 +72,18 @@ je 1: *Boloria freija*, *Charaxes jasius*, *Coenonympha leander*, *Erebia flavof
 *Boloria alethea* 337, *Agrodiaetus damone* 230, *Erebia cassioides* 665, *Pieris flavescens* 185 (unter Rapsweißling),
 *Neptis aceris* 6, *Maculinea rebeli* 99 (unter Kleiner Moorbläuling), *Parnassius serpentinicus* 2.
 **Vorschlag:** vorerst unverändert lassen.
+
+## E. Ungarn (freigegeben 2026-12-06)
+
+Mit Ungarn kamen 13 Arten dazu; geprueft an Quelle, Ort und Jahr der Meldungen.
+
+- **Zusammengefuehrt:** *Plebejus pylaon* (18, iNaturalist, Goedoelloe) -> *Plebejides sephirus*
+  „Zephyr-Blaeuling“ (75, izeltlabuak.hu): dieselbe Population, *sephirus* galt frueher als
+  Unterart von *pylaon*. *Iphiclides podalirinus* (2 Museumsstuecke 1957/58, zentralasiatische Art)
+  -> Segelfalter; der deutsche Name stand sonst doppelt.
+- **Zweifelhaft** (Einzelmeldungen weit ausserhalb des Verbreitungsgebiets): *Thamala marciana*,
+  *Coenonympha saadi* (beide eButterfly, „Needs IDs“), *Colias wiskotti*, *Polyommatus fabressei*,
+  *Melanargia japygia* (Museums-/Barcode-Belege), *Kirinia climene*, *Satyrus ferula* (naturgucker, Balaton).
+- **Unveraendert:** Oestlicher Perlmutterfalter (heimisch), *Agrodiaetus admetus* und
+  *Hyponephele lupinus* (Vorkommen in Ungarn unsicher, daher nicht gekennzeichnet).
+- Die 20 bisherigen zweifelhaften Arten bleiben gekennzeichnet; keine ist in Ungarn heimisch.
