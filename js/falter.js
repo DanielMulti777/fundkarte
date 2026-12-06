@@ -5,7 +5,8 @@
 // Herausgezoomt: ~5x5-km-Kaestchen (data/falter/raster.json), eingefaerbt nach
 // Anzahl Sichtungen. Ab Zoom 11 einzelne
 // Sichtungen aus data/falter/b/<gkz>.json (nur Bezirke im Blickfeld, wie bei
-// den Gemeindegrenzen). Aufbereitet von scripts/schmetterlinge_holen.py.
+// den Gemeindegrenzen), ausserhalb Oesterreichs (Ungarn) aus Kacheln
+// b/k<r>_<c>.json (meta.kacheln: Umriss je Kachel). Aufbereitet von scripts/schmetterlinge_holen.py.
 
 const BLOECKE = [0, 1950, 1980, 2000, 2010, 2020]; // muss zum Skript passen
 const BLOCK_NAMEN = ['vor 1950', '1950–1979', '1980–1999', '2000–2009', '2010–2019', 'seit 2020'];
@@ -311,6 +312,9 @@ async function detailZeichnen() {
       return o >= blick.getWest() && w <= blick.getEast() && n >= blick.getSouth() && s <= blick.getNorth();
     })
     .map((f) => f.properties.gkz);
+  for (const [name, [w, s, o, n]] of Object.entries(meta.kacheln || {})) {
+    if (o >= blick.getWest() && w <= blick.getEast() && n >= blick.getSouth() && s <= blick.getNorth()) gkzs.push(name);
+  }
   const daten = [];
   for (const gkz of gkzs) {
     try { daten.push(await bezirkLaden(gkz)); } catch {

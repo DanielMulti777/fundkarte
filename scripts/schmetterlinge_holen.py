@@ -4,7 +4,8 @@ Ergebnis unter data/falter/:
   meta.json          Stand, Quellenliste (Datensatz + Lizenz), abgedeckte Gebiete, Zitat
   arten.json         Arten (wiss. + deutscher Name, Anzahl)
   raster.json        Uebersicht: ~5x5-km-Kaestchen, je Art Anzahl Sichtungen in 6 Zeitbloecken
-  b/<gkz>.json       Einzelsichtungen je Bezirk (spaltenweise, kompakt)
+  b/<gkz>.json       Einzelsichtungen je oesterreichischem Bezirk (spaltenweise, kompakt)
+  b/k<r>_<c>.json    ausserhalb Oesterreichs (Ungarn): je Kachel ~28 x 27 km, gleiches Format
 
 Doppelte Meldungen (gleiche Art, gleicher Tag, ~100 m) werden zu einer Sichtung
 zusammengefasst, die Quellen bleiben erhalten. Beobachternamen werden bewusst
@@ -13,7 +14,7 @@ nicht uebernommen – der Link zum GBIF-Original fuehrt zu allen Details.
 Aufruf:
   python scripts/schmetterlinge_holen.py                 # Burgenland (Standard)
   python scripts/schmetterlinge_holen.py AUT.1_1 AUT.3_1 # mehrere Bundeslaender (GADM-IDs)
-  python scripts/schmetterlinge_holen.py --download      # ganz Oesterreich, offizieller Download
+  python scripts/schmetterlinge_holen.py --download      # Oesterreich + Ungarn, offizieller Download
                                                          # (GBIF_USER, GBIF_PWD als Umgebungsvariablen)
 
 Abruf ueber die normale GBIF-Suche (ohne Konto). Fuer ganz Oesterreich ist das zu
@@ -53,8 +54,12 @@ GEBIETE = {
 }
 # Zeitbloecke der Uebersicht (Start-Jahr, inklusiv); muss zu js/falter.js passen
 BLOECKE = [0, 1950, 1980, 2000, 2010, 2020]
-# Raster: ~5 km. Ursprung suedwestlich von Oesterreich.
+# Raster: ~5 km. Ursprung suedwestlich von Oesterreich (Ungarn reicht suedlicher: negative Zeilen).
 RASTER = {"lat0": 46.30, "lng0": 9.40, "dlat": 0.045, "dlng": 0.0667}
+# Laender im Download: GBIF-Land und GADM-Gebiet (Grenzfunde laufen teils unter dem Nachbarland)
+LAENDER = {"AT": ("AUT", "Österreich"), "HU": ("HUN", "Ungarn")}
+# Kacheln fuer Sichtungen ausserhalb der oesterreichischen Bezirke
+KACHEL = (0.25, 0.35)
 MAX_UNGENAU = 5000  # Meter; ungenauer als ein Kaestchen -> fuer die Karte unbrauchbar
 SEITE = 300
 
@@ -114,7 +119,7 @@ def seiten(gebiet):
             yield from ergebnisse
 
 
-def download(gebiet_land="AT", gebiet_gadm="AUT"):
+def download():
     """Offizieller GBIF-Download (braucht Konto): eine gepackte Tabelle statt
     tausender Suchseiten, dazu eine DOI zum Zitieren. Zugangsdaten nur aus
     Umgebungsvariablen (GBIF_USER, GBIF_PWD, GBIF_EMAIL) – lokal oder als
@@ -137,8 +142,8 @@ def download(gebiet_land="AT", gebiet_gadm="AUT"):
             # Land ODER Gebiet: Grenzfunde laufen bei GBIF teils unter dem Nachbarland
             # (z. B. izeltlabuak.hu im Burgenland), obwohl der Punkt in Oesterreich liegt
             {"type": "or", "predicates": [
-                {"type": "equals", "key": "COUNTRY", "value": gebiet_land},
-                {"type": "equals", "key": "GADM_GID", "value": gebiet_gadm},
+                {"type": "in", "key": "COUNTRY", "values": list(LAENDER)},
+                *({"type": "equals", "key": "GADM_GID", "value": g} for g, _ in LAENDER.values()),
             ]},
             {"type": "in", "key": "TAXON_KEY", "values": [str(v) for v in FAMILIEN.values()]},
             {"type": "equals", "key": "HAS_COORDINATE", "value": "true"},
@@ -309,21 +314,26 @@ def main(gebiete, per_download=False):
     # Nachbarbezirke mit) – daher je ~1-km-Zelle einmal rechnen.
     bezirk_memo = {}
 
-    def bezirk_von(lat, lng):
+    w_at = min(f["properties"]["bbox"][0] for f in bezirke)
+    s_at = min(f["properties"]["bbox"][1] for f in bezirke)
+    o_at = max(f["properties"]["bbox"][2] for f in bezirke)
+    n_at = max(f["properties"]["bbox"][3] for f in bezirke)
+
+    def kachel(lat, lng):
+        return f"k{int(lat // KACHEL[0])}_{int(lng // KACHEL[1])}"
+
+    def ablage_von(lat, lng):
+        """Datei fuer eine Sichtung: oesterreichischer Bezirk, sonst Kachel. Jede
+        Sichtung landet so in einer Datei, die App findet sie ueber deren Umriss."""
+        if not (w_at <= lng <= o_at and s_at <= lat <= n_at):
+            return kachel(lat, lng)
         zelle = (round(lat, 2), round(lng, 2))
         if zelle in bezirk_memo:
             return bezirk_memo[zelle]
         gkz = bezirk_genau(lat, lng)
         if gkz is None:
-            # Knapp jenseits der (vereinfachten) Grenze: naechster Bezirk bis ~3 km. Sonst
-            # hinge es von der Reihenfolge der Daten ab, ob der Punkt erscheint. Nicht merken:
-            # in Grenzzellen liegt der naechste Punkt vielleicht in einem anderen Bezirk.
-            for grad in (0.005, 0.01, 0.02, 0.03):
-                for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0), (.7, .7), (.7, -.7), (-.7, .7), (-.7, -.7)):
-                    gkz = bezirk_genau(lat + dy * grad, lng + dx * grad * 1.5)
-                    if gkz:
-                        return gkz
-            return None
+            # Nicht merken: in Grenzzellen liegt der naechste Punkt vielleicht drinnen
+            return kachel(lat, lng)
         bezirk_memo[zelle] = gkz
         return gkz
 
@@ -448,13 +458,14 @@ def main(gebiete, per_download=False):
 
     # --- Einzelsichtungen je Bezirk (spaltenweise) ---
     je_bezirk = collections.defaultdict(list)
-    ausserhalb = 0
     for s in sicht.values():
-        gkz = bezirk_von(s["lat"], s["lng"])
-        if gkz:
-            je_bezirk[gkz].append(s)
-        else:
-            ausserhalb += 1
+        je_bezirk[ablage_von(s["lat"], s["lng"])].append(s)
+    kacheln = {}
+    for name in je_bezirk:
+        if name.startswith("k"):
+            r, c = map(int, name[1:].split("_"))
+            kacheln[name] = [round(c * KACHEL[1], 4), round(r * KACHEL[0], 4),
+                             round((c + 1) * KACHEL[1], 4), round((r + 1) * KACHEL[0], 4)]
     for alt in (OUT / "b").glob("*.json"):
         alt.unlink()
     for gkz, liste in je_bezirk.items():
@@ -472,13 +483,14 @@ def main(gebiete, per_download=False):
         (OUT / "b" / f"{gkz}.json").write_text(json.dumps(spalten, separators=(",", ":")), encoding="utf-8")
 
     heute = dt.date.today().isoformat()
-    gebiet_namen = ["Österreich"] if per_download else [GEBIETE.get(g, g) for g in gebiete]
+    gebiet_namen = [n for _, n in LAENDER.values()] if per_download else [GEBIETE.get(g, g) for g in gebiete]
     doi = getattr(download, "doi", None) if per_download else None
     meta = {
         "stand": heute,
         "gebiete": gebiet_namen,
         "doi": doi,
-        "bezirke": sorted(je_bezirk),
+        "bezirke": sorted(b for b in je_bezirk if b not in kacheln),
+        "kacheln": kacheln,  # Name -> [West, Sued, Ost, Nord]
         "sichtungen": len(sicht), "datensaetze": roh,
         "quellen": quellen_out,
         "zitat": (f"GBIF.org ({heute}) GBIF Occurrence Download https://doi.org/{doi}" if doi else
@@ -488,8 +500,8 @@ def main(gebiete, per_download=False):
     for name, inhalt in (("meta.json", meta), ("arten.json", arten), ("raster.json", raster)):
         (OUT / name).write_text(json.dumps(inhalt, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     groesse = sum(p.stat().st_size for p in OUT.rglob("*.json"))
-    print(f"Fertig: {len(arten)} Arten, {len(raster['z'])} Kaestchen, {len(je_bezirk)} Bezirke, "
-          f"{ausserhalb} Sichtungen ausserhalb der Bezirksgrenzen, {groesse / 1024:.0f} KB")
+    print(f"Fertig: {len(arten)} Arten, {len(raster['z'])} Kaestchen, {len(je_bezirk) - len(kacheln)} Bezirke, "
+          f"{len(kacheln)} Kacheln mit {sum(len(je_bezirk[k_]) for k_ in kacheln)} Sichtungen, {groesse / 1024:.0f} KB")
 
 
 if __name__ == "__main__":
